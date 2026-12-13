@@ -1,0 +1,208 @@
+
+name: Build L Assistant APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get source
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Create Android project
+        run: |
+          mkdir -p app/src/main/java/com/lassistant/app
+          mkdir -p app/src/main/assets
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "L Assistant"
+          include(":app")
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.lassistant.app'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.lassistant.app'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:label="L Assistant"
+                  android:usesCleartextTraffic="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/lassistant/app/MainActivity.java <<'EOF'
+          package com.lassistant.app;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebSettings;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView web = new WebView(this);
+                  WebSettings settings = web.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  web.setBackgroundColor(0xFF000000);
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+          }
+          EOF
+
+          cat > app/src/main/assets/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="tr">
+          <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>L Assistant</title>
+          <style>
+          *{box-sizing:border-box}
+          body{margin:0;background:#080808;color:white;font-family:Arial;padding:22px}
+          header{text-align:center;margin:35px 0}
+          .logo{font-size:58px;font-weight:bold}
+          h1{font-size:23px;letter-spacing:5px}
+          p{color:#888}
+          #chat{height:48vh;overflow:auto;border:1px solid #292929;border-radius:12px;padding:14px}
+          .msg{background:#171717;padding:12px;border-radius:10px;margin:10px 0}
+          .user{border:1px solid #555}
+          .input{display:flex;gap:8px;margin-top:15px}
+          input{flex:1;min-width:0;background:#171717;color:white;border:1px solid #444;padding:14px;border-radius:10px}
+          button{background:white;color:black;border:0;border-radius:10px;padding:13px;font-weight:bold}
+          .tools{display:flex;gap:10px;margin-top:15px}
+          .tools button{flex:1;background:#222;color:white}
+          </style>
+          </head>
+          <body>
+          <header>
+          <div class="logo">L.</div>
+          <h1>L ASSISTANT</h1>
+          <p>Akıl. Analiz. Araştırma.</p>
+          </header>
+          <div id="chat">
+          <div class="msg">Merhaba. Ben L Assistant. Nasıl yardımcı olabilirim?</div>
+          </div>
+          <div class="input">
+          <input id="message" placeholder="Bir şey yaz...">
+          <button onclick="send()">GÖNDER</button>
+          </div>
+          <div class="tools">
+          <button onclick="speak()">SES</button>
+          <button onclick="saveNote()">NOT KAYDET</button>
+          </div>
+          <script>
+          function send(){
+            let input=document.getElementById('message');
+            let value=input.value.trim();
+            if(!value)return;
+            add(value,'user');
+            add('Yapay zekâ sunucusu henüz bağlanmadı.','bot');
+            input.value='';
+          }
+          function add(text,type){
+            let d=document.createElement('div');
+            d.className='msg '+type;
+            d.textContent=text;
+            document.getElementById('chat').appendChild(d);
+            d.scrollIntoView();
+          }
+          function speak(){
+            let text=document.getElementById('chat').innerText;
+            let utterance=new SpeechSynthesisUtterance(text);
+            utterance.lang='tr-TR';
+            speechSynthesis.speak(utterance);
+          }
+          function saveNote(){
+            let note=prompt('Notunu yaz:');
+            if(note){
+              let notes=JSON.parse(localStorage.getItem('notes')||'[]');
+              notes.push(note);
+              localStorage.setItem('notes',JSON.stringify(notes));
+              alert('Not kaydedildi.');
+            }
+          }
+          </script>
+          </body>
+          </html>
+          EOF
+
+      - name: Build APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: L-Assistant-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          
